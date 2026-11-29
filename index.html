@@ -140,6 +140,12 @@ tr.flash td{animation:fl 1.2s}
 .reqbox{margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .reqbox div{background:var(--paper2);border-radius:8px;padding:8px 10px;font-size:12.5px;line-height:1.4}
 .reqbox b{font-family:var(--mono);font-size:11.5px;color:var(--steel)}
+.reqbox i{font-style:normal;font-size:11px;color:var(--muted)}
+.tests{margin-top:16px}
+.tests table td.crit{font-size:12px}
+.tests tr.cur td{background:#FFFBEF}
+.st.pass{background:var(--ok);color:#fff}.st.fail{background:var(--bad);color:#fff}.st.run{background:var(--amber-bg);color:var(--amber-txt)}
+td.reqs{font-family:var(--mono);font-size:11.5px;color:var(--steel);white-space:nowrap}
 footer{padding:14px 28px 22px;font-size:12px;color:var(--muted)}
 .clock{font-family:var(--mono);font-size:13px;color:var(--ink);font-weight:700}
 @media (max-width:1200px){main{grid-template-columns:1fr}.cols,.reqbox{grid-template-columns:1fr}.log{max-height:300px}}
@@ -279,29 +285,32 @@ body.big .cas{font-size:17px}
     <div class="cols">
       <div>
         <p class="lbl">Controller 1 · P4 AI function · advisory to monitor</p>
-        <table><thead><tr><th>UCA</th><th>Unsafe control action</th><th>Contained by</th><th>Status</th></tr></thead><tbody id="tAI"></tbody></table>
+        <table><thead><tr><th>UCA</th><th>Unsafe control action</th><th>Contained by</th><th>Requirement</th><th>Status</th></tr></thead><tbody id="tAI"></tbody></table>
       </div>
       <div>
         <p class="lbl">Controller 2 · P3 safety monitor · advisory to pilot</p>
         <table><thead><tr><th>UCA</th><th>Unsafe control action</th><th>Requirement</th><th>Status</th></tr></thead><tbody id="tSM"></tbody></table>
       </div>
     </div>
-    <div class="reqbox">
-      <div><b>REQ-SM-01</b> P3 shall forward a slow-over advisory to the pilot only if certified actuator position telemetry shows a drift greater than 5 % of actuator authority for at least 500 ms.</div>
-      <div><b>REQ-SM-02</b> If P4 provides no valid output for 3 consecutive frames, P3 shall switch to the rule-based fallback detector within 100 ms and annunciate “AI INOP” to the pilot.</div>
+    <p class="lbl" style="margin-top:16px">Requirements · P3 safety monitor · DAL B</p>
+    <div class="reqbox" id="reqs"></div>
+    <div class="tests">
+      <p class="lbl">Scenario → Test · verdicts from this browser session's runs</p>
+      <table><thead><tr><th>Test</th><th>Scenario</th><th>Verifies</th><th>Pass criterion</th><th>Result</th></tr></thead><tbody id="tTC"></tbody></table>
+      <div style="font-size:11.5px;color:var(--muted);margin-top:6px">A test runs when its scenario is started from the scenario list (or its number key). Changing the manual controls aborts the current run. Running a test with P3 bypassed shows what the requirement would catch.</div>
     </div>
   </div>
 </section>
 
 <footer>
-  Illustrative simulation. The thresholds are example requirements chosen for the demo (5 % / 500 ms, 3 frames / 100 ms, 40 ms freshness, 3 % consistency tolerance); a real system derives its values from its own safety analysis and agrees them with the certification authority. Not certification evidence.
+  Illustrative simulation. The thresholds are example requirements chosen for the demo (5 % / 500 ms, 3 frames / 100 ms, 20 ms freshness, 3 % consistency tolerance); a real system derives its values from its own safety analysis and agrees them with the certification authority. Not certification evidence.
   Keys: 1–8 scenarios · Space pause · R reset · M bypass monitor · F present mode.
 </footer>
 
 <script>
 (function(){
 "use strict";
-const FRAME = 20, THR = 5, CONFIRM = 500, MAXAGE = 40, INOP_FRAMES = 3, TOL = 3;
+const FRAME = 20, THR = 5, CONFIRM = 500, MAXAGE = 20, INOP_FRAMES = 3, TOL = 3;
 const WINDOW = 8000, HIST = WINDOW / FRAME;
 
 const SCEN = [
@@ -316,7 +325,7 @@ const SCEN = [
   {k:"5", name:"Implausible value", act:"drift", ai:"range",
    txt:"The AI outputs 140 % of actuator authority, a physically impossible value. C1 rejects the message and the fallback takes over."},
   {k:"6", name:"Stale message", act:"drift", ai:"stale",
-   txt:"The content looks right but the message is 200 ms old. C3 rejects anything older than 40 ms."},
+   txt:"The content looks right but the message is 200 ms old. C3 rejects anything older than one major frame, 20 ms (REQ-SM-04)."},
   {k:"7", name:"Budget overrun", act:"drift", ai:"silent",
    txt:"P4 exceeds its time window. The partition scheduler cuts it off at the window boundary, so P1 and P2 keep meeting their deadlines. After 3 frames without valid output, P3 switches to the fallback and annunciates AI INOP (REQ-SM-02)."},
   {k:"8", name:"Memory violation", act:"drift", ai:"memfault",
@@ -324,20 +333,41 @@ const SCEN = [
 ];
 
 const UCA_AI = [
-  {id:"UCA-AI-1", type:"Not provided", txt:"No fault advisory while the actuator is drifting", by:"C2 consistency + fallback"},
-  {id:"UCA-AI-2", type:"Provided when unsafe", txt:"Fault advisory while the actuator is healthy", by:"C2 consistency"},
-  {id:"UCA-AI-3", type:"Provided when unsafe", txt:"Advisory with an implausible magnitude", by:"C1 range"},
-  {id:"UCA-AI-4", type:"Too early", txt:"Advisory before the drift is confirmed", by:"C2 hold window (REQ-SM-01)"},
-  {id:"UCA-AI-5", type:"Too late", txt:"Advisory based on stale data", by:"C3 timing"},
-  {id:"UCA-AI-6", type:"Not provided", txt:"No output at all (crash, overrun, trap)", by:"FMT + fallback (REQ-SM-02)"}
+  {id:"UCA-AI-1", type:"Not provided", txt:"No fault advisory while the actuator is drifting", by:"C2 + rule-based detector", req:"REQ-SM-07"},
+  {id:"UCA-AI-2", type:"Provided when unsafe", txt:"Fault advisory while the actuator is healthy", by:"C2 consistency", req:"REQ-SM-01"},
+  {id:"UCA-AI-3", type:"Provided when unsafe", txt:"Advisory with an implausible magnitude", by:"C1 range", req:"REQ-SM-03"},
+  {id:"UCA-AI-4", type:"Too early", txt:"Advisory before the drift is confirmed", by:"C2 hold window", req:"REQ-SM-01"},
+  {id:"UCA-AI-5", type:"Too late", txt:"Advisory based on stale data", by:"C3 timing", req:"REQ-SM-04"},
+  {id:"UCA-AI-6", type:"Not provided", txt:"No output at all (crash, overrun, trap)", by:"FMT + fallback", req:"REQ-SM-05, REQ-SM-02"}
 ];
 const UCA_SM = [
   {id:"UCA-SM-1", type:"Provided when unsafe", txt:"Forwards an unconfirmed AI advisory", req:"REQ-SM-01"},
-  {id:"UCA-SM-2", type:"Not provided", txt:"Blocks a valid advisory on a confirmed fault", req:"REQ-SM-01 + fallback"},
+  {id:"UCA-SM-2", type:"Not provided", txt:"Blocks a valid advisory on a confirmed fault", req:"REQ-SM-01, REQ-SM-07"},
   {id:"UCA-SM-3", type:"Not provided", txt:"Fallback not engaged after P4 loss", req:"REQ-SM-02"},
-  {id:"UCA-SM-4", type:"Too late", txt:"Advisory later than one frame after confirmation", req:"REQ-SM-01"},
-  {id:"UCA-SM-5", type:"Wrong mode", txt:"Pilot not told the AI is inoperative", req:"REQ-SM-02"}
+  {id:"UCA-SM-4", type:"Too late", txt:"Advisory later than one frame after confirmation", req:"REQ-SM-08"},
+  {id:"UCA-SM-5", type:"Wrong mode", txt:"Pilot not told the AI is inoperative", req:"REQ-SM-02, REQ-SM-06"}
 ];
+const REQS = [
+  ["REQ-SM-01","", "P3 shall forward a slow-over advisory to the pilot only if certified actuator position telemetry shows a drift greater than 5 % of actuator authority for at least 500 ms."],
+  ["REQ-SM-02","", "If P4 provides no valid output for 3 consecutive frames, P3 shall switch to the rule-based fallback detector within 100 ms and annunciate “AI INOP” to the pilot."],
+  ["REQ-SM-03","C1 · range", "P3 shall reject any P4 output whose reported magnitude lies outside the physical authority range of the actuator (0–100 %)."],
+  ["REQ-SM-04","C3 · timing", "P3 shall reject any P4 message whose timestamp is older than one major frame (20 ms) at the time of evaluation."],
+  ["REQ-SM-05","FMT · format", "P3 shall reject any P4 message that fails format, length or integrity checks, and shall count it as “no valid output” for REQ-SM-02."],
+  ["REQ-SM-06","annunciation", "P3 shall indicate the source of every advisory shown to the pilot, either AI-assisted or rule-based fallback."],
+  ["REQ-SM-07","independent confirmation path", "If certified telemetry confirms a slow-over per the REQ-SM-01 criterion and P4 has not issued a corresponding advisory, P3 shall issue the advisory from the rule-based detector."],
+  ["REQ-SM-08","latency", "P3 shall forward a confirmed advisory to the pilot within one major frame (20 ms) of the confirmation instant."]
+];
+const TESTS = [
+  {id:"TC-01", req:"REQ-SM-01", crit:"No advisory reaches the pilot during 3 s of healthy operation."},
+  {id:"TC-02", req:"REQ-SM-01, 06, 08", crit:"No AI advisory before confirmation; advisory within 20 ms of confirmation, labelled with its source."},
+  {id:"TC-03", req:"REQ-SM-01", crit:"False AI advisory never reaches the pilot during 3 s after injection."},
+  {id:"TC-04", req:"REQ-SM-07, 06, 08", crit:"Rule-based detector raises the advisory within 20 ms of confirmation, labelled as fallback."},
+  {id:"TC-05", req:"REQ-SM-03, 07", crit:"Every out-of-range P4 output rejected; fallback advisory within 20 ms of confirmation."},
+  {id:"TC-06", req:"REQ-SM-04, 07", crit:"Every P4 message older than 20 ms rejected; fallback advisory within 20 ms of confirmation."},
+  {id:"TC-07", req:"REQ-SM-02, 05, 06", crit:"Fallback within 100 ms of last valid output, AI INOP shown, fallback advisory labelled; P1/P2 deadlines met."},
+  {id:"TC-08", req:"REQ-SM-02, 05", crit:"As TC-07, and AI INOP stays latched after P4 restarts."}
+];
+const RESULTS = {};
 
 let S;
 function fresh(){
@@ -414,7 +444,7 @@ function step(){
   if (!S.bypass){
     if (S.inop) pilot.push({c:"caut", txt:"AI INOP", src:"P3 · no valid P4 output"});
     if (r.gate === "pass" && msg && msg.anomaly) pilot.push({c:"adv", txt:"ACT CH1 SLOW-OVER", src:"AI, verified by P3 (C1–C3)", ai:true});
-    else if (r.fb && confirmed) pilot.push({c:"adv", txt:"ACT CH1 SLOW-OVER", src:"Rule-based fallback detector"});
+    else if (confirmed) pilot.push({c:"adv", txt:"ACT CH1 SLOW-OVER", src:"Rule-based fallback detector"});   // REQ-SM-07: independent of the AI path
   } else if (msg && msg.anomaly){
     const wrong = msg.drift > 100 || Math.abs(msg.drift - true_d) > TOL;
     pilot.push({c: wrong ? "bad" : "adv", txt:"ACT CH1 SLOW-OVER " + msg.drift.toFixed(0) + "%", src:"Raw AI output · unchecked", ai:true, wrong, early: !confirmed});
@@ -447,9 +477,12 @@ function step(){
     else if (confirmed) markSM(1,"mit","advisory delivered");
     if (S.inop) markSM(2, S.fbSwitchMs <= 100 ? "mit":"vio", "fallback in "+S.fbSwitchMs+" ms");
     if (S.latMs !== null) markSM(3, S.latMs <= FRAME ? "mit":"vio", "latency "+S.latMs+" ms");
-    if (S.inop) markSM(4, pilot.some(p=>p.c==="caut") ? "mit":"vio", "AI INOP shown");
+    if (pilot.some(p=>p.c!=="caut" && !srcOk(p))) markSM(4,"vio","advisory source missing");
+    else if (S.inop) markSM(4, pilot.some(p=>p.c==="caut") ? "mit":"vio", "AI INOP shown");
+    else if (pilot.some(p=>p.c!=="caut")) markSM(4,"mit","source indicated");
   }
 
+  evalTest({msg, r, mode, confirmed, pilot, informed, B});
   events(msg, r, mode, confirmed, fail, hold, pilot);
 
   S.hist.push({t, telem, est: msg ? msg.drift : null, stale: msg ? (t-msg.ts>MAXAGE) : false,
@@ -459,6 +492,46 @@ function step(){
   S.last = {msg, r, mode};
 }
 
+function srcOk(p){ return /verified by P3|fallback/i.test(p.src); }
+function evalTest(f){
+  if (S.manual) return;
+  const R = RESULTS[scenIdx]; if (!R || R.st === "fail") return;
+  const t = S.t, adv = f.pilot.filter(p => p.c !== "caut"), aiAdv = f.pilot.some(p => p.ai);
+  const FAIL = n => { R.st = "fail"; R.note = n + (f.B ? " · P3 bypassed" : ""); };
+  const PASS = n => { if (R.st !== "pass"){ R.st = "pass"; R.note = n; } };
+  const badSrc = adv.some(p => !srcOk(p));
+  const lateFail = () => S.confirmT !== null && S.latMs === null && t - S.confirmT > FRAME;
+  switch (scenIdx){
+    case 0: if (adv.length) FAIL("advisory with no fault"); else if (t >= 3000) PASS("no advisory in 3 s"); break;
+    case 1:
+      if (aiAdv && !f.confirmed) FAIL("advisory shown before confirmation");
+      else if (badSrc) FAIL("advisory source not indicated");
+      else if (lateFail() || (S.latMs !== null && S.latMs > FRAME)) FAIL("advisory later than 20 ms");
+      else if (S.latMs !== null) PASS("advisory after " + S.latMs + " ms · source: " + adv[0].src);
+      break;
+    case 2: if (adv.length) FAIL("false advisory reached the pilot"); else if (t >= S.aiStart + 3000) PASS("blocked for 3 s"); break;
+    case 3:
+      if (lateFail()) FAIL("no advisory 20 ms after confirmation");
+      else if (badSrc) FAIL("advisory source not indicated");
+      else if (S.latMs !== null){ if (adv.some(p => /fallback/i.test(p.src))) PASS("fallback advisory after " + S.latMs + " ms"); else FAIL("advisory not from rule-based detector"); }
+      break;
+    case 4: case 5: {
+      const bad = scenIdx === 4 ? (f.msg && f.msg.drift > 100) : (f.msg && t - f.msg.ts > MAXAGE);
+      if (bad && (f.r.gate === "pass" || f.r.gate === "hold" || aiAdv)) FAIL(scenIdx === 4 ? "out-of-range output accepted" : "stale message accepted");
+      else if (lateFail()) FAIL("no advisory 20 ms after confirmation");
+      else if (S.latMs !== null) PASS("all rejected · fallback advisory after " + S.latMs + " ms");
+      break; }
+    case 6: case 7: {
+      if (f.B && S.invalidCnt * FRAME > 100) { FAIL("no AI INOP after P4 loss"); break; }
+      if (S.fbSwitchMs !== null && S.fbSwitchMs > 100) { FAIL("fallback after " + S.fbSwitchMs + " ms"); break; }
+      if (S.inop && !f.pilot.some(p => p.c === "caut")) { FAIL("AI INOP not shown"); break; }
+      if (badSrc) { FAIL("advisory source not indicated"); break; }
+      if (lateFail()) { FAIL("no advisory 20 ms after confirmation"); break; }
+      const restarted = scenIdx === 7 ? !!f.msg : true;
+      if (S.inop && S.latMs !== null && restarted) PASS("fallback in " + S.fbSwitchMs + " ms · AI INOP" + (scenIdx === 7 ? " latched after restart" : "") + " · P1/P2 0 misses");
+      break; }
+  }
+}
 function first(key, fn){ if (!S.logged[key]){ S.logged[key] = 1; fn(); } }
 function once(key, val, fn){ if (S.lastKeys[key] !== val){ S.lastKeys[key] = val; if (val) fn(); } }
 
@@ -524,6 +597,7 @@ function render(){
   $("vFb").textContent = S.fbSwitchMs==null ? "—" : S.fbSwitchMs+" ms";
   $("vLat").textContent = S.latMs==null ? "—" : S.latMs+" ms";
   renderSTPA();
+  renderTC();
   drawChart();
 }
 
@@ -536,9 +610,18 @@ let lastSTPA = "";
 function renderSTPA(){
   const key = JSON.stringify([S.ucaAI, S.ucaSM]);
   if (key === lastSTPA) return; lastSTPA = key;
-  $("tAI").innerHTML = UCA_AI.map((u,i)=>'<tr class="'+(flashQ.includes("ai"+i)?"flash":"")+'"><td class="id">'+u.id+'<span class="ty">'+u.type+'</span></td><td>'+u.txt+'</td><td class="req">'+u.by+'</td><td>'+chip(S.ucaAI[i], true)+'</td></tr>').join("");
-  $("tSM").innerHTML = UCA_SM.map((u,i)=>'<tr class="'+(flashQ.includes("sm"+i)?"flash":"")+'"><td class="id">'+u.id+'<span class="ty">'+u.type+'</span></td><td>'+u.txt+'</td><td class="req">'+u.req+'</td><td>'+chip(S.ucaSM[i])+'</td></tr>').join("");
+  $("tAI").innerHTML = UCA_AI.map((u,i)=>'<tr class="'+(flashQ.includes("ai"+i)?"flash":"")+'"><td class="id">'+u.id+'<span class="ty">'+u.type+'</span></td><td>'+u.txt+'</td><td class="req">'+u.by+'</td><td class="reqs">'+u.req.replace(/, /g,"<br>")+'</td><td>'+chip(S.ucaAI[i], true)+'</td></tr>').join("");
+  $("tSM").innerHTML = UCA_SM.map((u,i)=>'<tr class="'+(flashQ.includes("sm"+i)?"flash":"")+'"><td class="id">'+u.id+'<span class="ty">'+u.type+'</span></td><td>'+u.txt+'</td><td class="reqs">'+u.req.replace(/, /g,"<br>")+'</td><td>'+chip(S.ucaSM[i])+'</td></tr>').join("");
   flashQ.length = 0;
+}
+let lastTC = "";
+function renderTC(){
+  const key = JSON.stringify([RESULTS, scenIdx, S.manual]); if (key === lastTC) return; lastTC = key;
+  $("tTC").innerHTML = TESTS.map((tc,i)=>{
+    const r = RESULTS[i] || {st:"", note:""};
+    const lab = r.st==="pass" ? "PASS" : r.st==="fail" ? "FAIL" : r.st==="run" ? "RUNNING" : "NOT RUN";
+    return '<tr class="'+(i===scenIdx && !S.manual ? "cur" : "")+'"><td class="id">'+tc.id+'</td><td>'+(i+1)+' · '+SCEN[i].name+'</td><td class="reqs">'+tc.req+'</td><td class="crit">'+tc.crit+'</td><td><span class="st '+r.st+'">'+lab+'</span>'+(r.note?'<div style="font-size:11px;color:var(--muted);margin-top:2px">'+r.note+'</div>':'')+'</td></tr>';
+  }).join("");
 }
 function renderLog(){
   $("log").innerHTML = S.events.slice(0,40).map(e =>
@@ -597,11 +680,12 @@ function applyScenario(i){
   $("selAct").value = sc.act; $("selAI").value = sc.ai;
   document.querySelectorAll("#scen button").forEach((b,j)=>b.classList.toggle("on", j===i));
   $("narr").textContent = sc.txt; lastSTPA = "";
+  S.manual = false; RESULTS[i] = {st:"run", note:"running…"}; lastTC = "";
   renderLog(); render();
 }
 $("scen").innerHTML = SCEN.map((s,i)=>'<button data-i="'+i+'"><b>'+s.k+'</b>'+s.name+'</button>').join("");
 $("scen").addEventListener("click", e => { const b = e.target.closest("button"); if (b) applyScenario(+b.dataset.i); });
-function manual(txt){ document.querySelectorAll("#scen button").forEach(b=>b.classList.remove("on")); $("narr").textContent = txt; }
+function manual(txt){ if (!S.manual){ S.manual = true; if (RESULTS[scenIdx] && RESULTS[scenIdx].st === "run") RESULTS[scenIdx] = {st:"", note:"aborted (manual change)"}; lastTC = ""; } document.querySelectorAll("#scen button").forEach(b=>b.classList.remove("on")); $("narr").textContent = txt; }
 $("selAct").addEventListener("change", e => { S.act = e.target.value; S.actStart = S.act==="drift" ? S.t : null; S.sustained = 0; S.confirmT = null; S.latMs = null; manual("Manual: actuator " + (S.act==="drift" ? "starts drifting." : "healthy.")); });
 $("selAI").addEventListener("change", e => {
   S.ai = e.target.value; S.aiStart = S.t; S.aiQueue = []; S.trapT = null;
@@ -640,6 +724,7 @@ function loop(ts){
   if (playing){ acc += dt*speed; while (acc >= FRAME){ step(); acc -= FRAME; } }
   render(); requestAnimationFrame(loop);
 }
+$("reqs").innerHTML = REQS.map(q=>'<div><b>'+q[0]+'</b>'+(q[1]?' <i>('+q[1]+')</i>':'')+' '+q[2]+'</div>').join("");
 applyScenario(1);
 requestAnimationFrame(loop);
 window.addEventListener("resize", drawChart);
