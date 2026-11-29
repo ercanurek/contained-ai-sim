@@ -20,6 +20,7 @@ An interactive, single-file simulation of one way to put an AI function into a s
 | 6 | Stale message | C3 rejects a 200 ms old message |
 | 7 | Budget overrun | Scheduler cuts P4 off; P3 engages the fallback within 100 ms and annunciates AI INOP |
 | 8 | Memory violation | MMU traps the write; only P4 restarts; AI INOP latches |
+| 9 | Corrupted message | FMT rejects every message that fails its CRC; counted as no valid output → fallback + AI INOP |
 
 Press **M** in any scenario to bypass P3 and see what the pilot would get without the monitor.
 
@@ -38,7 +39,7 @@ Other keys: **Space** pause · **R** reset · **F** present mode (full screen, l
 
 ## Traceability
 
-Every UCA in both STPA tables cites at least one requirement, and every scenario is a test case (TC-01 … TC-08) that shows PASS or FAIL live from the run's measurements. Running a test with P3 bypassed shows which requirement the monitor enforces.
+Every UCA in both STPA tables cites at least one requirement, and every scenario is a test case (TC-01 … TC-09) that shows PASS or FAIL live from the run's measurements. Running a test with P3 bypassed shows which requirement the monitor enforces.
 
 | Test | Scenario | Verifies |
 |---|---|---|
@@ -50,6 +51,7 @@ Every UCA in both STPA tables cites at least one requirement, and every scenario
 | TC-06 | Stale message | REQ-SM-04, 07 |
 | TC-07 | Budget overrun | REQ-SM-02, 05, 06 |
 | TC-08 | Memory violation | REQ-SM-02, 05 |
+| TC-09 | Corrupted message | REQ-SM-05, 02, 07 |
 
 ## Disclaimer
 

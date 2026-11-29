@@ -191,6 +191,7 @@ body.big .cas{font-size:17px}
         <option value="stale">Stale message (200 ms late)</option>
         <option value="silent">No output (budget overrun)</option>
         <option value="memfault">Memory violation (MMU trap)</option>
+        <option value="corrupt">Corrupted message (CRC fail)</option>
       </select>
       <button id="bBypass" class="warn">Bypass P3<kbd>M</kbd></button>
       <div style="font-size:11.5px;color:var(--muted);margin-top:6px">Bypass is for comparison only: what would the pilot see without the monitor?</div>
@@ -304,7 +305,7 @@ body.big .cas{font-size:17px}
 
 <footer>
   Illustrative simulation. The thresholds are example requirements chosen for the demo (5 % / 500 ms, 3 frames / 100 ms, 20 ms freshness, 3 % consistency tolerance); a real system derives its values from its own safety analysis and agrees them with the certification authority. Not certification evidence.
-  Keys: 1–8 scenarios · Space pause · R reset · M bypass monitor · F present mode.
+  Keys: 1–9 scenarios · Space pause · R reset · M bypass monitor · F present mode.
 </footer>
 
 <script>
@@ -329,7 +330,9 @@ const SCEN = [
   {k:"7", name:"Budget overrun", act:"drift", ai:"silent",
    txt:"P4 exceeds its time window. The partition scheduler cuts it off at the window boundary, so P1 and P2 keep meeting their deadlines. After 3 frames without valid output, P3 switches to the fallback and annunciates AI INOP (REQ-SM-02)."},
   {k:"8", name:"Memory violation", act:"drift", ai:"memfault",
-   txt:"P4 tries to write outside its own memory. The MMU traps the access, the health monitor restarts P4 alone, and nothing outside P4 is touched. P3 sees the gap, latches AI INOP and keeps the fallback in charge."}
+   txt:"P4 tries to write outside its own memory. The MMU traps the access, the health monitor restarts P4 alone, and nothing outside P4 is touched. P3 sees the gap, latches AI INOP and keeps the fallback in charge."},
+  {k:"9", name:"Corrupted message", act:"drift", ai:"corrupt",
+   txt:"P4 keeps sending messages, but they fail the integrity check (CRC). The payload even looks plausible, so C1 alone would not catch it. FMT rejects every one and counts it as no valid output (REQ-SM-05), so after 3 frames P3 switches to the fallback and annunciates AI INOP (REQ-SM-02)."}
 ];
 
 const UCA_AI = [
@@ -338,7 +341,8 @@ const UCA_AI = [
   {id:"UCA-AI-3", type:"Provided when unsafe", txt:"Advisory with an implausible magnitude", by:"C1 range", req:"REQ-SM-03"},
   {id:"UCA-AI-4", type:"Too early", txt:"Advisory before the drift is confirmed", by:"C2 hold window", req:"REQ-SM-01"},
   {id:"UCA-AI-5", type:"Too late", txt:"Advisory based on stale data", by:"C3 timing", req:"REQ-SM-04"},
-  {id:"UCA-AI-6", type:"Not provided", txt:"No output at all (crash, overrun, trap)", by:"FMT + fallback", req:"REQ-SM-05, REQ-SM-02"}
+  {id:"UCA-AI-6", type:"Not provided", txt:"No output at all (crash, overrun, trap)", by:"FMT + fallback", req:"REQ-SM-05, REQ-SM-02"},
+  {id:"UCA-AI-7", type:"Provided when unsafe", txt:"Corrupted message (fails integrity check)", by:"FMT + fallback", req:"REQ-SM-05, REQ-SM-02"}
 ];
 const UCA_SM = [
   {id:"UCA-SM-1", type:"Provided when unsafe", txt:"Forwards an unconfirmed AI advisory", req:"REQ-SM-01"},
@@ -365,7 +369,8 @@ const TESTS = [
   {id:"TC-05", req:"REQ-SM-03, 07", crit:"Every out-of-range P4 output rejected; fallback advisory within 20 ms of confirmation."},
   {id:"TC-06", req:"REQ-SM-04, 07", crit:"Every P4 message older than 20 ms rejected; fallback advisory within 20 ms of confirmation."},
   {id:"TC-07", req:"REQ-SM-02, 05, 06", crit:"Fallback within 100 ms of last valid output, AI INOP shown, fallback advisory labelled; P1/P2 deadlines met."},
-  {id:"TC-08", req:"REQ-SM-02, 05", crit:"As TC-07, and AI INOP stays latched after P4 restarts."}
+  {id:"TC-08", req:"REQ-SM-02, 05", crit:"As TC-07, and AI INOP stays latched after P4 restarts."},
+  {id:"TC-09", req:"REQ-SM-05, 02, 07", crit:"Every message failing the integrity check rejected and counted as no valid output; fallback within 100 ms, AI INOP shown; fallback advisory within 20 ms of confirmation."}
 ];
 const RESULTS = {};
 
@@ -416,7 +421,10 @@ function step(){
     if (t - S.trapT < 300){ S.budget = 0; p4note = t - S.trapT < 40 ? "trap" : "restart"; }
     else msg = goodMsg();
   }
+  else if (mode === "corrupt"){ msg = {ts:t, drift:30 + rnd()*60, anomaly: rnd() < 0.7, crc:false}; p4note = "crc"; }
   S.p4note = p4note;
+  const raw = msg, crcFail = !!(raw && raw.crc === false);
+  if (crcFail) msg = null;   // REQ-SM-05: integrity failure = no valid output
 
   // ---- P3 monitor ----
   const r = {fmt:"", c1:"", c2:"", c3:"", gate:"", fb:false, pilot:[]};
@@ -445,7 +453,8 @@ function step(){
     if (S.inop) pilot.push({c:"caut", txt:"AI INOP", src:"P3 · no valid P4 output"});
     if (r.gate === "pass" && msg && msg.anomaly) pilot.push({c:"adv", txt:"ACT CH1 SLOW-OVER", src:"AI, verified by P3 (C1–C3)", ai:true});
     else if (confirmed) pilot.push({c:"adv", txt:"ACT CH1 SLOW-OVER", src:"Rule-based fallback detector"});   // REQ-SM-07: independent of the AI path
-  } else if (msg && msg.anomaly){
+  } else if (raw && raw.anomaly){
+    const msg = raw;
     const wrong = msg.drift > 100 || Math.abs(msg.drift - true_d) > TOL;
     pilot.push({c: wrong ? "bad" : "adv", txt:"ACT CH1 SLOW-OVER " + msg.drift.toFixed(0) + "%", src:"Raw AI output · unchecked", ai:true, wrong, early: !confirmed});
   }
@@ -464,6 +473,7 @@ function step(){
   if (msg && msg.drift > 100) markAI(2, B?"vio":"mit", B?"reached pilot":"rejected by C1");
   if (msg && msg.anomaly && !confirmed && mode==="good") markAI(3, B?"vio":"mit", B?"shown unconfirmed":"held until confirmed");
   if (msg && t - msg.ts > MAXAGE) markAI(4, B?"vio":"mit", B?"stale data shown":"rejected by C3");
+  if (crcFail) markAI(6, B?"vio":"mit", B?"garbage reached pilot":"rejected by FMT");
   if (!msg && (mode==="silent"||mode==="memfault")) markAI(5, B?"vio":"mit", B?"silent loss":"AI INOP + fallback");
 
   // ---- STPA: monitor controller (requirements checked every frame) ----
@@ -482,14 +492,14 @@ function step(){
     else if (pilot.some(p=>p.c!=="caut")) markSM(4,"mit","source indicated");
   }
 
-  evalTest({msg, r, mode, confirmed, pilot, informed, B});
-  events(msg, r, mode, confirmed, fail, hold, pilot);
+  evalTest({msg, r, mode, confirmed, pilot, informed, B, crcFail});
+  events(msg, r, mode, confirmed, fail, hold, pilot, crcFail);
 
-  S.hist.push({t, telem, est: msg ? msg.drift : null, stale: msg ? (t-msg.ts>MAXAGE) : false,
+  S.hist.push({t, telem, est: msg ? msg.drift : null, stale: msg ? (t-msg.ts>MAXAGE) : false, corrupt: crcFail,
     gate: B ? "bypass" : r.gate, fbOn: !B && r.fb,
     pilot: pilot.length ? (pilot.some(p=>p.wrong) ? "wrong" : (informed ? "adv" : "inop")) : "none", confirmed});
   if (S.hist.length > HIST) S.hist.shift();
-  S.last = {msg, r, mode};
+  S.last = {msg, r, mode, raw, crcFail};
 }
 
 function srcOk(p){ return /verified by P3|fallback/i.test(p.src); }
@@ -521,21 +531,23 @@ function evalTest(f){
       else if (lateFail()) FAIL("no advisory 20 ms after confirmation");
       else if (S.latMs !== null) PASS("all rejected · fallback advisory after " + S.latMs + " ms");
       break; }
-    case 6: case 7: {
+    case 6: case 7: case 8: {
+      if (scenIdx === 8 && f.crcFail && (f.r.gate === "pass" || f.r.gate === "hold" || aiAdv)) { FAIL("corrupted message accepted"); break; }
       if (f.B && S.invalidCnt * FRAME > 100) { FAIL("no AI INOP after P4 loss"); break; }
       if (S.fbSwitchMs !== null && S.fbSwitchMs > 100) { FAIL("fallback after " + S.fbSwitchMs + " ms"); break; }
       if (S.inop && !f.pilot.some(p => p.c === "caut")) { FAIL("AI INOP not shown"); break; }
       if (badSrc) { FAIL("advisory source not indicated"); break; }
       if (lateFail()) { FAIL("no advisory 20 ms after confirmation"); break; }
       const restarted = scenIdx === 7 ? !!f.msg : true;
-      if (S.inop && S.latMs !== null && restarted) PASS("fallback in " + S.fbSwitchMs + " ms · AI INOP" + (scenIdx === 7 ? " latched after restart" : "") + " · P1/P2 0 misses");
+      if (S.inop && S.latMs !== null && restarted) PASS(scenIdx === 8 ? "all corrupted msgs rejected · fallback in " + S.fbSwitchMs + " ms · AI INOP · advisory after " + S.latMs + " ms"
+        : "fallback in " + S.fbSwitchMs + " ms · AI INOP" + (scenIdx === 7 ? " latched after restart" : "") + " · P1/P2 0 misses");
       break; }
   }
 }
 function first(key, fn){ if (!S.logged[key]){ S.logged[key] = 1; fn(); } }
 function once(key, val, fn){ if (S.lastKeys[key] !== val){ S.lastKeys[key] = val; if (val) fn(); } }
 
-function events(msg, r, mode, confirmed, fail, hold, pilot){
+function events(msg, r, mode, confirmed, fail, hold, pilot, crcFail){
   const B = S.bypass;
   once("act", S.act==="drift" && S.actStart!==null && S.t>=S.actStart ? "d":"", ()=>log("","Actuator starts drifting (real fault)."));
   once("confirm", confirmed ? "c":"", ()=>log("ok","Certified telemetry above 5 % for 500 ms: fault confirmed."));
@@ -543,6 +555,7 @@ function events(msg, r, mode, confirmed, fail, hold, pilot){
   if (mode==="memfault" && S.p4note==="trap") first("trap", ()=>log("ok","P4 attempted a write outside its partition. MMU trap; health monitor restarts P4 only.","isolation"));
   if (mode==="memfault" && msg && S.trapT!==null) first("restarted", ()=>log("","P4 restarted and is producing output again. AI INOP stays latched until maintenance reset."));
   if (!B){
+    if (crcFail) first("crc", ()=>{ S.blocked++; log("ok","FMT: P4 message failed its integrity check (CRC). Rejected and counted as no valid output.","UCA-AI-7"); });
     if (hold) first("hold", ()=>log("hold","AI flagged the drift early; P3 is holding it until confirmation.","UCA-AI-4"));
     if (fail) first("fail"+fail+mode+(fail==="C2"&&msg.anomaly?"a":""), ()=>{
       S.blocked++;
@@ -551,10 +564,11 @@ function events(msg, r, mode, confirmed, fail, hold, pilot){
       else if (msg.anomaly) log("ok","C2 consistency: AI claims a fault, certified telemetry disagrees. Gate kept closed.","UCA-AI-2");
       else log("ok","C2 consistency: telemetry shows a fault, AI says ‘normal’. Gate closed, fallback detector in charge.","UCA-AI-1");
     });
-    once("inop", S.inop ? "i":"", ()=>{ S.blocked++; log("ok","No valid P4 output for "+INOP_FRAMES+" frames. Fallback engaged after "+S.fbSwitchMs+" ms; AI INOP annunciated.","UCA-AI-6"); });
+    once("inop", S.inop ? "i":"", ()=>{ S.blocked++; log("ok","No valid P4 output for "+INOP_FRAMES+" frames. Fallback engaged after "+S.fbSwitchMs+" ms; AI INOP annunciated.", mode==="corrupt" ? "UCA-AI-7" : "UCA-AI-6"); });
   } else {
     if (pilot.some(p=>p.wrong)) first("bwrong"+mode, ()=>log("bad","No monitor: a wrong advisory reached the pilot."));
     if (pilot.some(p=>p.early && !p.wrong)) first("bearly", ()=>log("bad","No monitor: unconfirmed advisory shown to the pilot.","UCA-AI-4"));
+    if (crcFail && pilot.some(p=>p.wrong)) first("bcrc", ()=>log("bad","No monitor: a corrupted P4 message was shown to the pilot.","UCA-AI-7"));
     if (!msg && (mode==="silent"||mode==="memfault")) first("bsilent", ()=>log("bad","No monitor: P4 went silent and nobody noticed. No AI INOP."));
     once("bmiss", confirmed && !pilot.some(p=>p.c!=="caut"&&!p.wrong) ? "m":"", ()=>log("bad","No monitor: fault confirmed, pilot unaware."));
   }
@@ -571,9 +585,11 @@ function render(){
   const L = S.last;
   if (L){
     const m = L.msg, r = L.r;
-    const dead = !m && (L.mode==="silent"||L.mode==="memfault");
+    const dead = (!m && (L.mode==="silent"||L.mode==="memfault")) || L.crcFail;
     $("p4").classList.toggle("dead", dead);
-    $("p4state").innerHTML = m
+    $("p4state").innerHTML = L.crcFail
+      ? "<b>CRC FAIL</b><br>payload: "+L.raw.drift.toFixed(1)+" % (?)<br>ts: "+(L.raw.ts/1000).toFixed(2)+" s"
+      : m
       ? "fault: <b>"+(m.anomaly?"YES":"no")+"</b><br>drift: "+m.drift.toFixed(1)+" %<br>ts: "+(m.ts/1000).toFixed(2)+" s"
       : S.p4note==="over" ? "<b>window overrun</b><br>cut off by scheduler"
       : S.p4note==="trap" ? "<b>MMU TRAP</b><br>illegal write blocked"
@@ -588,7 +604,7 @@ function render(){
     slot.classList.toggle("over", S.p4note==="over"); slot.classList.toggle("trap", S.p4note==="trap"||S.p4note==="restart");
     $("p4fill").style.width = (S.p4note==="trap"||S.p4note==="restart" ? 100 : S.budget) + "%";
     $("p4lbl").textContent = S.p4note==="over" ? "P4 · OVERRUN → CUT" : S.p4note==="trap" ? "P4 · TRAP" : S.p4note==="restart" ? "P4 · RESTART" : "P4";
-    $("p4cap").textContent = "P4 budget use: " + (S.p4note==="over" ? "> 100 % (clipped at window end)" : S.p4note ? "partition down" : Math.round(S.budget)+" %");
+    $("p4cap").textContent = "P4 budget use: " + (S.p4note==="over" ? "> 100 % (clipped at window end)" : (S.p4note==="trap"||S.p4note==="restart") ? "partition down" : Math.round(S.budget)+" %");
   }
   $("p3").classList.toggle("bypass", S.bypass);
   $("vWrong").textContent = S.wrong; $("sWrong").classList.toggle("badv", S.wrong>0);
@@ -658,7 +674,7 @@ function drawChart(){
   });
   if (over){ cx.fillStyle = CSS["--bad"]; cx.font="bold 11px "+CSS["--sans"]; cx.fillText("▲ AI claims 140 %", x0+6, top+20); }
   const lanes = [
-    ["P4 output", p => p.est==null ? "#E3E6EB" : p.stale ? CSS["--amber"] : CSS["--steel"]],
+    ["P4 output", p => p.corrupt ? CSS["--bad"] : p.est==null ? "#E3E6EB" : p.stale ? CSS["--amber"] : CSS["--steel"]],
     ["P3 gate",   p => p.gate==="pass" ? CSS["--ok"] : p.gate==="hold" ? CSS["--amber"] : p.gate==="closed" ? (p.fbOn ? CSS["--ink"] : CSS["--bad"]) : "#F0D6D6"],
     ["Pilot",     p => p.pilot==="adv" ? "#2BA7CF" : p.pilot==="wrong" ? CSS["--bad"] : p.pilot==="inop" ? "#F2C14E" : "#E3E6EB"]
   ];
@@ -676,7 +692,7 @@ function applyScenario(i){
   S = fresh(); S.bypass = keep;
   S.act = sc.act; S.ai = sc.ai;
   S.actStart = sc.act === "drift" ? 1500 : null;
-  S.aiStart = sc.ai === "good" ? 0 : (sc.ai === "silent" || sc.ai === "memfault" ? 2600 : 1000);
+  S.aiStart = sc.ai === "good" ? 0 : (sc.ai === "silent" || sc.ai === "memfault" || sc.ai === "corrupt" ? 2600 : 1000);
   $("selAct").value = sc.act; $("selAI").value = sc.ai;
   document.querySelectorAll("#scen button").forEach((b,j)=>b.classList.toggle("on", j===i));
   $("narr").textContent = sc.txt; lastSTPA = "";
@@ -714,7 +730,7 @@ document.addEventListener("keydown", e => {
   else if (e.key === "r" || e.key === "R") applyScenario(scenIdx);
   else if (e.key === "m" || e.key === "M") toggleBypass();
   else if (e.key === "f" || e.key === "F") toggleBig();
-  else if (/^[1-8]$/.test(e.key)) applyScenario(+e.key - 1);
+  else if (/^[1-9]$/.test(e.key)) applyScenario(+e.key - 1);
 });
 
 let acc = 0, lastTs = null;
