@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ContAIned · AI Safety Monitor Simulator</title>
 <meta name="description" content="Interactive simulation of an AI function contained in an ARINC 653 partition, guarded by a rule-based safety monitor whose limits come from STPA.">
+<meta name="theme-color" content="#14213D">
+<meta property="og:title" content="ContAIned · AI Safety Monitor Simulator">
+<meta property="og:description" content="An AI function in its own partition, a rule-based safety monitor, and STPA-derived requirements you can break and test live.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ercanurek.github.io/contained-ai-sim/">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;700&family=Nunito+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -149,6 +154,47 @@ td.reqs{font-family:var(--mono);font-size:11.5px;color:var(--steel);white-space:
 footer{padding:14px 28px 22px;font-size:12px;color:var(--muted)}
 .clock{font-family:var(--mono);font-size:13px;color:var(--ink);font-weight:700}
 @media (max-width:1200px){main{grid-template-columns:1fr}.cols,.reqbox{grid-template-columns:1fr}.log{max-height:300px}}
+/* ---------- phone layout ---------- */
+@media (hover:none){ kbd{display:none} }
+@media (max-width:720px){
+  html,body{font-size:14px}
+  header{padding:12px 14px 10px;gap:10px}
+  header h1{font-size:23px}
+  header p{font-size:13.5px}
+  .hdr-right{justify-content:flex-start;gap:6px}
+  .hdr-right button{padding:6px 10px;font-size:13px}
+  #bBig{display:none}
+  kbd{display:none}
+  .slot{font-size:9.5px}
+  main{padding:12px 12px 0;gap:12px}
+  .card{padding:12px}
+  .scen{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .scen button{font-size:13px;padding:7px 8px}
+  .narr{min-height:0;font-size:13.5px}
+  .crit{flex-direction:column;gap:6px}
+  .arch{grid-template-columns:1fr;gap:0}
+  .arch .port{flex-direction:row;gap:8px;padding:4px 0}
+  .arch .port br{display:none}
+  .arch .port .arrow{transform:rotate(90deg)}
+  .p4 .state{display:flex;flex-wrap:wrap;gap:0 12px}
+  .p4 .state br{display:none}
+  .cas{min-height:0}
+  canvas{height:240px}
+  .log{max-height:260px}
+  .stpa{padding:12px 12px 0}
+  .stpa .card{padding:12px}
+  .stpa-h h2{font-size:19px}
+  .cols{grid-template-columns:1fr;gap:10px}
+  .reqbox{grid-template-columns:1fr}
+  table,tbody,tr,td{display:block;width:100%}
+  thead{display:none}
+  tr{border:1px solid var(--line);border-radius:10px;padding:6px 4px;margin-bottom:8px;background:#fff}
+  tr.cur{border-color:var(--amber)}
+  td{border:0;padding:2px 8px}
+  td.id{display:flex;justify-content:space-between;gap:8px}
+  td.reqs{white-space:normal}
+  footer{padding:12px 14px 20px}
+}
 body.big{font-size:17px}
 body.big .cas{font-size:17px}
 </style>
@@ -212,7 +258,7 @@ body.big .cas{font-size:17px}
             <div class="dal">IDAL C · contained</div>
             <div class="state" id="p4state">—</div>
           </div>
-          <div class="port"><div class="dot" id="portDot"></div><div class="arrow">→</div>queuing<br>port</div>
+          <div class="port"><div class="dot" id="portDot"></div><div class="arrow">→</div>queuing <br>port</div>
           <div class="part p3" id="p3">
             <span class="bypass-tag">BYPASSED · demo only</span>
             <h3>P3 · Safety monitor</h3>
@@ -700,7 +746,8 @@ function applyScenario(i){
   renderLog(); render();
 }
 $("scen").innerHTML = SCEN.map((s,i)=>'<button data-i="'+i+'"><b>'+s.k+'</b>'+s.name+'</button>').join("");
-$("scen").addEventListener("click", e => { const b = e.target.closest("button"); if (b) applyScenario(+b.dataset.i); });
+$("scen").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; applyScenario(+b.dataset.i);
+  if (window.innerWidth <= 720) document.querySelector(".ima").scrollIntoView({behavior:"smooth", block:"start"}); });
 function manual(txt){ if (!S.manual){ S.manual = true; if (RESULTS[scenIdx] && RESULTS[scenIdx].st === "run") RESULTS[scenIdx] = {st:"", note:"aborted (manual change)"}; lastTC = ""; } document.querySelectorAll("#scen button").forEach(b=>b.classList.remove("on")); $("narr").textContent = txt; }
 $("selAct").addEventListener("change", e => { S.act = e.target.value; S.actStart = S.act==="drift" ? S.t : null; S.sustained = 0; S.confirmT = null; S.latMs = null; manual("Manual: actuator " + (S.act==="drift" ? "starts drifting." : "healthy.")); });
 $("selAI").addEventListener("change", e => {
