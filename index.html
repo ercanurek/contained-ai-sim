@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ContAIned · AI Safety Monitor Simulator</title>
+<meta name="description" content="Interactive simulation of an AI function contained in an ARINC 653 partition, guarded by a rule-based safety monitor whose limits come from STPA.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;700&family=Nunito+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#14213D; --paper:#F7F5F0; --paper2:#ECEFF3; --steel:#3E6A8A; --steel-bg:#DCE6EE;
+  --amber:#E3A21A; --amber-bg:#FBEBC8; --amber-txt:#8A5300; --body:#3D4757; --muted:#5F6B7A;
+  --ok:#2E7D5B; --ok-bg:#DDEFE6; --bad:#B23A3A; --bad-bg:#F5DCDC; --line:#D3D8DF;
+  --serif:"Fraunces",Georgia,"Times New Roman",serif;
+  --sans:"Nunito Sans","Segoe UI",system-ui,-apple-system,Arial,sans-serif;
+  --mono:ui-monospace,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--paper);color:var(--body);font-family:var(--sans);font-size:15px}
+header{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding:18px 28px 12px;border-bottom:3px solid var(--steel);flex-wrap:wrap}
+header h1{font-family:var(--serif);color:var(--ink);font-size:30px;margin:0;line-height:1.1}
+header h1 span{color:var(--amber)}
+header p{margin:4px 0 0;color:var(--muted);font-size:15px;max-width:780px}
+.hdr-right{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+button{font-family:var(--sans);font-size:14px;font-weight:700;border:1.5px solid var(--steel);background:#fff;color:var(--ink);border-radius:8px;padding:7px 12px;cursor:pointer}
+button:hover{background:var(--steel-bg)}
+button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+button.warn.on{background:var(--bad);border-color:var(--bad)}
+kbd{font-family:var(--mono);font-size:11px;background:var(--paper2);border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--muted);margin-left:4px}
+button.on kbd{background:transparent;color:#cfd6e2;border-color:#6b7a94}
+main{display:grid;grid-template-columns:290px 1fr 320px;gap:18px;padding:18px 28px 0}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.lbl{font-size:11px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--steel);margin:0 0 8px}
+.scen{display:flex;flex-direction:column;gap:6px}
+.scen button{text-align:left;font-weight:600;display:flex;gap:8px;align-items:baseline;border-color:var(--line);padding:6px 10px}
+.scen button b{color:var(--steel);min-width:14px}
+.scen button.on b{color:var(--amber)}
+.narr{margin-top:12px;padding:10px 12px;background:var(--paper2);border-radius:8px;font-size:14px;line-height:1.45;min-height:110px}
+.ctrl{margin-top:14px}
+.ctrl select{width:100%;font-family:var(--sans);font-size:14px;padding:6px;border-radius:8px;border:1.5px solid var(--line);margin-bottom:8px;background:#fff;color:var(--ink)}
+.sub{font-size:12px;color:var(--muted);margin-bottom:4px}
+/* IMA module */
+.ima{border:2px solid var(--ink);border-radius:12px;padding:10px 12px 12px;position:relative;background:#FBFBFA}
+.ima-h{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
+.ima-h b{font-size:12px;color:var(--ink);letter-spacing:.05em}
+.ima-h span{font-size:11.5px;color:var(--muted)}
+.crit{display:flex;gap:8px;margin-bottom:8px}
+.cp{flex:1;border:1.5px solid var(--line);border-radius:8px;padding:6px 10px;background:#fff;display:flex;justify-content:space-between;align-items:center;gap:6px}
+.cp h4{margin:0;font-size:12.5px;color:var(--ink)}
+.cp .dal{font-size:10.5px;color:var(--muted);font-weight:700}
+.hb{font-size:11.5px;font-weight:700;color:var(--ok);white-space:nowrap}
+.hb i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:5px;animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.arch{display:grid;grid-template-columns:1.05fr 50px 1.9fr 50px 1.15fr;align-items:stretch}
+.part{border:2px solid var(--steel);border-radius:10px;padding:10px 12px;background:#fff;position:relative}
+.part h3{margin:0;font-size:13px;color:var(--ink);font-weight:800}
+.part .dal{font-size:11px;color:var(--muted);font-weight:700}
+.p4{border-style:dashed;border-color:var(--amber);background:#FFFDF7}
+.p4 .state{margin-top:8px;font-family:var(--mono);font-size:12.5px;line-height:1.5;color:var(--ink)}
+.p4.dead{background:#FBEFEF;border-color:var(--bad)}
+.p4.dead .state{color:var(--bad)}
+.port{display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--muted);font-size:10px;font-weight:700;text-align:center}
+.port .arrow{font-size:22px;color:var(--steel);line-height:1}
+.port .dot{width:10px;height:10px;border-radius:50%;background:var(--line);margin:2px 0}
+.checks{display:flex;gap:6px;margin-top:8px}
+.chk{flex:1;border-radius:8px;padding:6px 4px;text-align:center;background:var(--paper2);border:1.5px solid var(--line)}
+.chk .k{font-weight:800;font-size:13px;color:var(--ink)}
+.chk .n{font-size:10.5px;color:var(--muted)}
+.chk.pass{background:var(--ok-bg);border-color:var(--ok)}
+.chk.fail{background:var(--bad-bg);border-color:var(--bad)}
+.chk.hold{background:var(--amber-bg);border-color:var(--amber)}
+.gate{margin-top:8px;display:flex;gap:6px;font-size:12.5px;font-weight:700}
+.gate .g{flex:1;border-radius:6px;padding:5px 8px;background:var(--paper2);color:var(--muted);text-align:center}
+.gate .g.pass{background:var(--ok);color:#fff}.gate .g.hold{background:var(--amber);color:#fff}.gate .g.closed{background:var(--bad);color:#fff}
+.gate .g.fb{background:var(--ink);color:#fff}
+.p3.bypass{border-color:var(--bad);background:repeating-linear-gradient(135deg,#fff 0 10px,#FBEFEF 10px 20px)}
+.p3.bypass .checks,.p3.bypass .gate{opacity:.25}
+.bypass-tag{display:none;position:absolute;top:-10px;right:10px;background:var(--bad);color:#fff;font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:10px}
+.p3.bypass .bypass-tag{display:block}
+.pfd{background:#0E1626;border-color:#0E1626;color:#cfd8e3}
+.pfd h3{color:#fff}.pfd .dal{color:#8b97a8}
+.cas{margin-top:8px;font-family:var(--mono);font-size:14px;font-weight:700;min-height:66px;display:flex;flex-direction:column;gap:4px}
+.cas .m{padding:3px 6px;border-radius:4px}
+.cas .adv{color:#5FD3F3;border:1px solid #2a5e70}
+.cas .caut{color:#0E1626;background:#F2C14E}
+.cas .bad{color:#fff;background:var(--bad)}
+.cas .src{font-size:10.5px;font-weight:400;opacity:.8}
+.cas .none{color:#55627a;font-weight:400}
+/* time partitioning strip */
+.sched{margin-top:10px}
+.sched .row{display:flex;height:26px;border-radius:6px;overflow:hidden;border:1.5px solid var(--ink)}
+.slot{position:relative;border-right:1.5px solid var(--ink);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:var(--ink);background:var(--paper2)}
+.slot:last-child{border-right:0}
+.slot .fill{position:absolute;left:0;top:0;bottom:0;background:var(--steel-bg)}
+.slot span{position:relative}
+.slot.p4s .fill{background:var(--amber-bg)}
+.slot.p4s.over .fill{background:repeating-linear-gradient(135deg,var(--bad-bg) 0 6px,#EBB7B7 6px 12px)}
+.slot.p4s.trap .fill{background:var(--bad-bg)}
+.sched .cap{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:3px}
+/* chart */
+.chartcard{margin-top:14px;padding:10px 12px 6px}
+canvas{width:100%;height:300px;display:block}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:4px 2px 2px}
+.legend i{display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:5px;vertical-align:middle}
+/* right */
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.score .s{background:var(--paper2);border-radius:8px;padding:8px 10px}
+.score .v{font-family:var(--serif);font-size:26px;color:var(--ink);line-height:1}
+.score .s.badv .v{color:var(--bad)}
+.score .t{font-size:11.5px;color:var(--muted);margin-top:3px}
+.log{margin-top:8px;max-height:520px;overflow:auto;display:flex;flex-direction:column;gap:6px}
+.ev{font-size:13px;line-height:1.35;padding:7px 9px;border-radius:8px;border-left:4px solid var(--steel);background:var(--paper2)}
+.ev .tm{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.ev .tag{display:inline-block;font-size:10.5px;font-weight:800;color:var(--amber-txt);background:var(--amber-bg);border-radius:4px;padding:0 5px;margin-left:4px}
+.ev.ok{border-left-color:var(--ok)}.ev.bad{border-left-color:var(--bad);background:#FBEFEF}.ev.hold{border-left-color:var(--amber)}
+/* STPA */
+.stpa{padding:18px 28px 0}
+.stpa .card{padding:14px 18px}
+.stpa-h{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:10px}
+.stpa-h h2{font-family:var(--serif);color:var(--ink);font-size:21px;margin:0}
+.stpa-h p{margin:2px 0 0;font-size:13px;color:var(--muted);max-width:860px}
+.chain{display:flex;gap:6px;align-items:center;font-size:12px;font-weight:700;color:var(--ink);flex-wrap:wrap}
+.chain span{background:var(--steel-bg);border-radius:6px;padding:3px 8px}
+.chain em{font-style:normal;color:var(--muted)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-weight:800;padding:6px 6px;border-bottom:1.5px solid var(--line)}
+td{padding:7px 6px;border-bottom:1px solid #EEF0F3;vertical-align:top;line-height:1.35}
+td.id{font-family:var(--mono);font-size:12px;color:var(--ink);font-weight:700;white-space:nowrap}
+td .ty{display:block;font-size:11px;color:var(--muted)}
+td.req{font-size:12px;color:var(--body)}
+.st{display:inline-block;font-size:11px;font-weight:800;border-radius:10px;padding:2px 8px;white-space:nowrap;background:var(--paper2);color:var(--muted)}
+.st.mit{background:var(--ok-bg);color:var(--ok)}
+.st.vio{background:var(--bad);color:#fff}
+.st.off{background:var(--bad-bg);color:var(--bad)}
+.st.act{background:var(--amber-bg);color:var(--amber-txt)}
+tr.flash td{animation:fl 1.2s}
+@keyframes fl{0%{background:#FFF3D6}100%{background:transparent}}
+.reqbox{margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.reqbox div{background:var(--paper2);border-radius:8px;padding:8px 10px;font-size:12.5px;line-height:1.4}
+.reqbox b{font-family:var(--mono);font-size:11.5px;color:var(--steel)}
+footer{padding:14px 28px 22px;font-size:12px;color:var(--muted)}
+.clock{font-family:var(--mono);font-size:13px;color:var(--ink);font-weight:700}
+@media (max-width:1200px){main{grid-template-columns:1fr}.cols,.reqbox{grid-template-columns:1fr}.log{max-height:300px}}
+body.big{font-size:17px}
+body.big .cas{font-size:17px}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Cont<span>AI</span>ned · Safety Monitor Simulator</h1>
+    <p>An AI function runs in its own partition. A rule-based safety monitor decides what reaches the pilot. Every limit it enforces comes from an STPA of both the AI and the monitor.</p>
+  </div>
+  <div class="hdr-right">
+    <span class="clock" id="clock">t = 0.00 s</span>
+    <button id="bPlay">Pause<kbd>Space</kbd></button>
+    <button id="bSpeed">Speed 1×</button>
+    <button id="bReset">Reset<kbd>R</kbd></button>
+    <button id="bBig">Present<kbd>F</kbd></button>
+  </div>
+</header>
+
+<main>
+  <section>
+    <div class="card">
+      <p class="lbl">Scenarios</p>
+      <div class="scen" id="scen"></div>
+      <div class="narr" id="narr"></div>
+    </div>
+    <div class="card ctrl">
+      <p class="lbl">Manual control</p>
+      <div class="sub">Actuator (certified telemetry)</div>
+      <select id="selAct">
+        <option value="ok">Healthy</option>
+        <option value="drift">Start slow-over drift</option>
+      </select>
+      <div class="sub">P4 · AI function behaviour</div>
+      <select id="selAI">
+        <option value="good">Behaves as trained</option>
+        <option value="falsealarm">False alarm</option>
+        <option value="miss">Misses the fault</option>
+        <option value="range">Implausible value (140 %)</option>
+        <option value="stale">Stale message (200 ms late)</option>
+        <option value="silent">No output (budget overrun)</option>
+        <option value="memfault">Memory violation (MMU trap)</option>
+      </select>
+      <button id="bBypass" class="warn">Bypass P3<kbd>M</kbd></button>
+      <div style="font-size:11.5px;color:var(--muted);margin-top:6px">Bypass is for comparison only: what would the pilot see without the monitor?</div>
+    </div>
+  </section>
+
+  <section>
+    <div class="card">
+      <div class="ima">
+        <div class="ima-h"><b>IMA MODULE · ARINC 653 OS · DAL A</b><span>space + time partitioning · 20 ms frame</span></div>
+        <div class="crit">
+          <div class="cp"><div><h4>P1 · Flight control</h4><div class="dal">DAL A</div></div><div class="hb" id="hb1"><i></i>deadlines met</div></div>
+          <div class="cp"><div><h4>P2 · Flight management</h4><div class="dal">DAL B</div></div><div class="hb" id="hb2"><i></i>deadlines met</div></div>
+        </div>
+        <div class="arch">
+          <div class="part p4" id="p4">
+            <h3>P4 · AI function</h3>
+            <div class="dal">IDAL C · contained</div>
+            <div class="state" id="p4state">—</div>
+          </div>
+          <div class="port"><div class="dot" id="portDot"></div><div class="arrow">→</div>queuing<br>port</div>
+          <div class="part p3" id="p3">
+            <span class="bypass-tag">BYPASSED · demo only</span>
+            <h3>P3 · Safety monitor</h3>
+            <div class="dal">DAL B · conventional software, no ML</div>
+            <div class="checks">
+              <div class="chk" id="cF"><div class="k">FMT</div><div class="n">valid msg</div></div>
+              <div class="chk" id="c1"><div class="k">C1</div><div class="n">range</div></div>
+              <div class="chk" id="c2"><div class="k">C2</div><div class="n">consistency</div></div>
+              <div class="chk" id="c3"><div class="k">C3</div><div class="n">timing</div></div>
+            </div>
+            <div class="gate"><div class="g" id="gate">GATE</div><div class="g" id="fb">FALLBACK</div></div>
+          </div>
+          <div class="port"><div class="arrow">→</div>advisory</div>
+          <div class="part pfd">
+            <h3>Pilot display</h3>
+            <div class="dal">the pilot decides</div>
+            <div class="cas" id="cas"></div>
+          </div>
+        </div>
+        <div class="sched">
+          <div class="row">
+            <div class="slot" style="flex:30"><div class="fill" style="width:55%"></div><span>P1</span></div>
+            <div class="slot" style="flex:20"><div class="fill" style="width:60%"></div><span>P2</span></div>
+            <div class="slot" style="flex:15"><div class="fill" style="width:40%"></div><span>P3</span></div>
+            <div class="slot p4s" id="p4slot" style="flex:35"><div class="fill" id="p4fill"></div><span id="p4lbl">P4</span></div>
+          </div>
+          <div class="cap"><span>major frame · fixed windows</span><span id="p4cap">P4 budget use: —</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="card chartcard">
+      <canvas id="cv"></canvas>
+      <div class="legend">
+        <span><i style="background:var(--steel)"></i>Certified telemetry (drift, % authority)</span>
+        <span><i style="background:var(--amber)"></i>AI claim</span>
+        <span><i style="background:#c9cfd8;height:8px"></i>&gt; 5 % for ≥ 500 ms (confirmed)</span>
+        <span><i style="background:var(--ok)"></i>passed</span>
+        <span><i style="background:var(--amber)"></i>held</span>
+        <span><i style="background:var(--bad)"></i>gate closed</span>
+        <span><i style="background:var(--ink)"></i>fallback</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="card">
+      <p class="lbl">Scoreboard</p>
+      <div class="score">
+        <div class="s" id="sWrong"><div class="v" id="vWrong">0</div><div class="t">wrong advisories reaching the pilot</div></div>
+        <div class="s" id="sMiss"><div class="v" id="vMiss">0.0 s</div><div class="t">pilot unaware of a confirmed fault</div></div>
+        <div class="s"><div class="v" id="vBlock">0</div><div class="t">bad AI outputs stopped by P3</div></div>
+        <div class="s"><div class="v" id="vFb">—</div><div class="t">switch to fallback after P4 loss (req. &lt; 100 ms)</div></div>
+        <div class="s"><div class="v" id="vCrit">0</div><div class="t">P1/P2 deadline misses</div></div>
+        <div class="s"><div class="v" id="vLat">—</div><div class="t">confirmation → advisory latency</div></div>
+      </div>
+      <p class="lbl" style="margin-top:14px">Event log</p>
+      <div class="log" id="log"></div>
+    </div>
+  </section>
+</main>
+
+<section class="stpa">
+  <div class="card">
+    <div class="stpa-h">
+      <div>
+        <h2>STPA, live</h2>
+        <p>STPA treats both the AI function and the monitor as controllers and asks how each control action can be unsafe even when nothing has failed. Every unsafe control action (UCA) becomes a constraint, every constraint a testable requirement on P3. The tables update as the simulation runs.</p>
+      </div>
+      <div class="chain"><span>Hazard</span><em>→</em><span>UCA</span><em>→</em><span>Constraint</span><em>→</em><span>Requirement</span><em>→</em><span>Test</span></div>
+    </div>
+    <div class="cols">
+      <div>
+        <p class="lbl">Controller 1 · P4 AI function · advisory to monitor</p>
+        <table><thead><tr><th>UCA</th><th>Unsafe control action</th><th>Contained by</th><th>Status</th></tr></thead><tbody id="tAI"></tbody></table>
+      </div>
+      <div>
+        <p class="lbl">Controller 2 · P3 safety monitor · advisory to pilot</p>
+        <table><thead><tr><th>UCA</th><th>Unsafe control action</th><th>Requirement</th><th>Status</th></tr></thead><tbody id="tSM"></tbody></table>
+      </div>
+    </div>
+    <div class="reqbox">
+      <div><b>REQ-SM-01</b> P3 shall forward a slow-over advisory to the pilot only if certified actuator position telemetry shows a drift greater than 5 % of actuator authority for at least 500 ms.</div>
+      <div><b>REQ-SM-02</b> If P4 provides no valid output for 3 consecutive frames, P3 shall switch to the rule-based fallback detector within 100 ms and annunciate “AI INOP” to the pilot.</div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  Illustrative simulation. The thresholds are example requirements chosen for the demo (5 % / 500 ms, 3 frames / 100 ms, 40 ms freshness, 3 % consistency tolerance); a real system derives its values from its own safety analysis and agrees them with the certification authority. Not certification evidence.
+  Keys: 1–8 scenarios · Space pause · R reset · M bypass monitor · F present mode.
+</footer>
+
+<script>
+(function(){
+"use strict";
+const FRAME = 20, THR = 5, CONFIRM = 500, MAXAGE = 40, INOP_FRAMES = 3, TOL = 3;
+const WINDOW = 8000, HIST = WINDOW / FRAME;
+
+const SCEN = [
+  {k:"1", name:"Nominal", act:"ok", ai:"good",
+   txt:"Healthy actuator, AI behaving as trained. P4 sends one message per frame and all four checks pass. Nothing is shown to the pilot: silence is also an output."},
+  {k:"2", name:"Real fault: slow-over", act:"drift", ai:"good",
+   txt:"The actuator starts to drift. The AI sees it early; P3 holds the advisory until certified telemetry confirms more than 5 % for 500 ms (REQ-SM-01), then forwards it. Try bypassing P3 to see the unconfirmed early advisory."},
+  {k:"3", name:"False alarm", act:"ok", ai:"falsealarm",
+   txt:"The actuator is healthy but the AI claims a fault. C2 compares the claim with certified telemetry, finds no drift and keeps the gate closed. UCA-AI-2 is contained; bypass P3 and it reaches the pilot."},
+  {k:"4", name:"Missed fault", act:"drift", ai:"miss",
+   txt:"The actuator is drifting while the AI reports ‘normal’. C2 detects the disagreement with certified telemetry, closes the gate, and the rule-based fallback detector raises the advisory."},
+  {k:"5", name:"Implausible value", act:"drift", ai:"range",
+   txt:"The AI outputs 140 % of actuator authority, a physically impossible value. C1 rejects the message and the fallback takes over."},
+  {k:"6", name:"Stale message", act:"drift", ai:"stale",
+   txt:"The content looks right but the message is 200 ms old. C3 rejects anything older than 40 ms."},
+  {k:"7", name:"Budget overrun", act:"drift", ai:"silent",
+   txt:"P4 exceeds its time window. The partition scheduler cuts it off at the window boundary, so P1 and P2 keep meeting their deadlines. After 3 frames without valid output, P3 switches to the fallback and annunciates AI INOP (REQ-SM-02)."},
+  {k:"8", name:"Memory violation", act:"drift", ai:"memfault",
+   txt:"P4 tries to write outside its own memory. The MMU traps the access, the health monitor restarts P4 alone, and nothing outside P4 is touched. P3 sees the gap, latches AI INOP and keeps the fallback in charge."}
+];
+
+const UCA_AI = [
+  {id:"UCA-AI-1", type:"Not provided", txt:"No fault advisory while the actuator is drifting", by:"C2 consistency + fallback"},
+  {id:"UCA-AI-2", type:"Provided when unsafe", txt:"Fault advisory while the actuator is healthy", by:"C2 consistency"},
+  {id:"UCA-AI-3", type:"Provided when unsafe", txt:"Advisory with an implausible magnitude", by:"C1 range"},
+  {id:"UCA-AI-4", type:"Too early", txt:"Advisory before the drift is confirmed", by:"C2 hold window (REQ-SM-01)"},
+  {id:"UCA-AI-5", type:"Too late", txt:"Advisory based on stale data", by:"C3 timing"},
+  {id:"UCA-AI-6", type:"Not provided", txt:"No output at all (crash, overrun, trap)", by:"FMT + fallback (REQ-SM-02)"}
+];
+const UCA_SM = [
+  {id:"UCA-SM-1", type:"Provided when unsafe", txt:"Forwards an unconfirmed AI advisory", req:"REQ-SM-01"},
+  {id:"UCA-SM-2", type:"Not provided", txt:"Blocks a valid advisory on a confirmed fault", req:"REQ-SM-01 + fallback"},
+  {id:"UCA-SM-3", type:"Not provided", txt:"Fallback not engaged after P4 loss", req:"REQ-SM-02"},
+  {id:"UCA-SM-4", type:"Too late", txt:"Advisory later than one frame after confirmation", req:"REQ-SM-01"},
+  {id:"UCA-SM-5", type:"Wrong mode", txt:"Pilot not told the AI is inoperative", req:"REQ-SM-02"}
+];
+
+let S;
+function fresh(){
+  return {t:0, act:"ok", ai:"good", bypass:false, actStart:null, aiStart:null,
+    sustained:0, invalidCnt:0, inop:false, lastValidT:0, fbSwitchMs:null, confirmT:null, latMs:null,
+    aiQueue:[], aiAnom:false, trapT:null, lastWrongT:-1e9, logged:{}, lastKeys:{}, pilotPrev:"",
+    hist:[], wrong:0, missMs:0, blocked:0, events:[], seed:12345, ucaAI:{}, ucaSM:{}, smFrames:0, budget:0, last:null};
+}
+function rnd(){ S.seed = (S.seed*1103515245 + 12345) & 0x7fffffff; return S.seed/0x7fffffff; }
+function gauss(){ let u=0,v=0; while(!u)u=rnd(); while(!v)v=rnd(); return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v); }
+let playing = true, speed = 1, scenIdx = 0;
+
+const RANK = {"":0, act:1, mit:2, vio:3};
+function markAI(i, st, note){ const c = S.ucaAI[i]||{st:""}; if (RANK[st] >= RANK[c.st]){ if (c.st!==st) flash("ai",i); S.ucaAI[i] = {st, note}; } }
+function markSM(i, st, note){ if (st==="off"){ S.ucaSM[i] = {st, note}; return; } const c = S.ucaSM[i]||{st:""}; if (st==="vio" || c.st!=="vio"){ if (c.st!==st) flash("sm",i); S.ucaSM[i] = {st, note}; } }
+const flashQ = [];
+function flash(t,i){ flashQ.push(t+i); }
+
+function step(){
+  S.t += FRAME; const t = S.t;
+  let true_d = 0;
+  if (S.act === "drift" && S.actStart !== null && t >= S.actStart) true_d = Math.min(12, (t - S.actStart)/1000*2.2);
+  const telem = true_d + gauss()*0.25;
+  S.sustained = telem > THR ? S.sustained + FRAME : 0;
+  const confirmed = S.sustained >= CONFIRM;
+  if (confirmed && S.confirmT === null) S.confirmT = t;
+
+  const aiActive = S.aiStart !== null && t >= S.aiStart;
+  const mode = aiActive ? S.ai : "good";
+  const est = true_d + gauss()*0.35;
+  if (est > 3.5) S.aiAnom = true; else if (est < 2.5) S.aiAnom = false;
+  const goodMsg = () => ({ts:t, drift:Math.max(0,est), anomaly:S.aiAnom});
+  let msg = null, p4note = "";
+  S.budget = 55 + rnd()*20;
+  if (mode === "good") msg = goodMsg();
+  else if (mode === "falsealarm") msg = {ts:t, drift:8 + gauss()*0.3, anomaly:true};
+  else if (mode === "miss") msg = {ts:t, drift:Math.max(0,gauss()*0.3), anomaly:false};
+  else if (mode === "range") msg = {ts:t, drift:140, anomaly:true};
+  else if (mode === "stale"){
+    if (!S.aiQueue.length) for (let k=10;k>0;k--) S.aiQueue.push({ts:t-k*FRAME, drift:Math.max(0,est), anomaly:S.aiAnom});
+    S.aiQueue.push(goodMsg()); msg = S.aiQueue.shift();
+  }
+  else if (mode === "silent"){ S.budget = 100; p4note = "over"; }
+  else if (mode === "memfault"){
+    if (S.trapT === null){ S.trapT = t; }
+    if (t - S.trapT < 300){ S.budget = 0; p4note = t - S.trapT < 40 ? "trap" : "restart"; }
+    else msg = goodMsg();
+  }
+  S.p4note = p4note;
+
+  // ---- P3 monitor ----
+  const r = {fmt:"", c1:"", c2:"", c3:"", gate:"", fb:false, pilot:[]};
+  if (msg){ S.invalidCnt = 0; S.lastValidT = t; r.fmt = "pass"; }
+  else {
+    S.invalidCnt++; r.fmt = "fail";
+    if (S.invalidCnt >= INOP_FRAMES && !S.inop && !S.bypass){ S.inop = true; S.fbSwitchMs = t - S.lastValidT; }
+  }
+  let fail = null, hold = false;
+  if (msg){
+    r.c1 = (msg.drift >= 0 && msg.drift <= 100) ? "pass" : "fail";
+    r.c3 = (t - msg.ts) <= MAXAGE ? "pass" : "fail";
+    const gap = Math.abs(msg.drift - telem);
+    if (r.c1 === "fail") r.c2 = "";
+    else if (msg.anomaly && !confirmed){ if (gap < TOL){ r.c2 = "hold"; hold = true; } else r.c2 = "fail"; }
+    else if (!msg.anomaly && confirmed) r.c2 = "fail";
+    else r.c2 = gap < TOL ? "pass" : "fail";
+    if (r.c1 === "fail") fail = "C1"; else if (r.c3 === "fail") fail = "C3"; else if (r.c2 === "fail") fail = "C2";
+  }
+  if (S.inop || !msg || fail) r.gate = "closed"; else if (hold) r.gate = "hold"; else r.gate = "pass";
+  r.fb = r.gate === "closed";
+
+  // ---- pilot ----
+  const pilot = [];
+  if (!S.bypass){
+    if (S.inop) pilot.push({c:"caut", txt:"AI INOP", src:"P3 · no valid P4 output"});
+    if (r.gate === "pass" && msg && msg.anomaly) pilot.push({c:"adv", txt:"ACT CH1 SLOW-OVER", src:"AI, verified by P3 (C1–C3)", ai:true});
+    else if (r.fb && confirmed) pilot.push({c:"adv", txt:"ACT CH1 SLOW-OVER", src:"Rule-based fallback detector"});
+  } else if (msg && msg.anomaly){
+    const wrong = msg.drift > 100 || Math.abs(msg.drift - true_d) > TOL;
+    pilot.push({c: wrong ? "bad" : "adv", txt:"ACT CH1 SLOW-OVER " + msg.drift.toFixed(0) + "%", src:"Raw AI output · unchecked", ai:true, wrong, early: !confirmed});
+  }
+  r.pilot = pilot;
+  const informed = pilot.some(p => p.c !== "caut" && !p.wrong);
+
+  // ---- scoring ----
+  if (pilot.some(p=>p.wrong)){ if (t - S.lastWrongT > 1000) S.wrong++; S.lastWrongT = t; }
+  if (confirmed && !informed) S.missMs += FRAME;
+  if (S.confirmT !== null && S.latMs === null && informed) S.latMs = t - S.confirmT;
+
+  // ---- STPA: AI controller ----
+  const B = S.bypass;
+  if (mode === "miss" && confirmed) markAI(0, B?"vio":"mit", B?"pilot unaware":"fallback raised advisory");
+  if (mode === "falsealarm" && msg) markAI(1, B?"vio":"mit", B?"reached pilot":"blocked by C2");
+  if (msg && msg.drift > 100) markAI(2, B?"vio":"mit", B?"reached pilot":"rejected by C1");
+  if (msg && msg.anomaly && !confirmed && mode==="good") markAI(3, B?"vio":"mit", B?"shown unconfirmed":"held until confirmed");
+  if (msg && t - msg.ts > MAXAGE) markAI(4, B?"vio":"mit", B?"stale data shown":"rejected by C3");
+  if (!msg && (mode==="silent"||mode==="memfault")) markAI(5, B?"vio":"mit", B?"silent loss":"AI INOP + fallback");
+
+  // ---- STPA: monitor controller (requirements checked every frame) ----
+  if (B){ UCA_SM.forEach((_,i)=>markSM(i,"off","monitor bypassed")); }
+  else {
+    S.smFrames++;
+    const aiAdv = pilot.some(p=>p.ai);
+    if (aiAdv && !confirmed) markSM(0,"vio","unconfirmed advisory passed");
+    else markSM(0,"mit", S.smFrames+" frames verified");
+    if (confirmed && S.sustained >= CONFIRM + 2*FRAME && !informed) markSM(1,"vio","confirmed fault blocked");
+    else if (confirmed) markSM(1,"mit","advisory delivered");
+    if (S.inop) markSM(2, S.fbSwitchMs <= 100 ? "mit":"vio", "fallback in "+S.fbSwitchMs+" ms");
+    if (S.latMs !== null) markSM(3, S.latMs <= FRAME ? "mit":"vio", "latency "+S.latMs+" ms");
+    if (S.inop) markSM(4, pilot.some(p=>p.c==="caut") ? "mit":"vio", "AI INOP shown");
+  }
+
+  events(msg, r, mode, confirmed, fail, hold, pilot);
+
+  S.hist.push({t, telem, est: msg ? msg.drift : null, stale: msg ? (t-msg.ts>MAXAGE) : false,
+    gate: B ? "bypass" : r.gate, fbOn: !B && r.fb,
+    pilot: pilot.length ? (pilot.some(p=>p.wrong) ? "wrong" : (informed ? "adv" : "inop")) : "none", confirmed});
+  if (S.hist.length > HIST) S.hist.shift();
+  S.last = {msg, r, mode};
+}
+
+function first(key, fn){ if (!S.logged[key]){ S.logged[key] = 1; fn(); } }
+function once(key, val, fn){ if (S.lastKeys[key] !== val){ S.lastKeys[key] = val; if (val) fn(); } }
+
+function events(msg, r, mode, confirmed, fail, hold, pilot){
+  const B = S.bypass;
+  once("act", S.act==="drift" && S.actStart!==null && S.t>=S.actStart ? "d":"", ()=>log("","Actuator starts drifting (real fault)."));
+  once("confirm", confirmed ? "c":"", ()=>log("ok","Certified telemetry above 5 % for 500 ms: fault confirmed."));
+  if (mode==="silent" && !msg) first("over", ()=>log("ok","P4 overran its window. The scheduler cut it off at the boundary; P1 and P2 unaffected.","isolation"));
+  if (mode==="memfault" && S.p4note==="trap") first("trap", ()=>log("ok","P4 attempted a write outside its partition. MMU trap; health monitor restarts P4 only.","isolation"));
+  if (mode==="memfault" && msg && S.trapT!==null) first("restarted", ()=>log("","P4 restarted and is producing output again. AI INOP stays latched until maintenance reset."));
+  if (!B){
+    if (hold) first("hold", ()=>log("hold","AI flagged the drift early; P3 is holding it until confirmation.","UCA-AI-4"));
+    if (fail) first("fail"+fail+mode+(fail==="C2"&&msg.anomaly?"a":""), ()=>{
+      S.blocked++;
+      if (fail==="C1") log("ok","C1 range: "+msg.drift.toFixed(0)+" % is physically impossible. Rejected; fallback in charge.","UCA-AI-3");
+      else if (fail==="C3") log("ok","C3 timing: message is "+(S.t-msg.ts)+" ms old (limit "+MAXAGE+" ms). Rejected.","UCA-AI-5");
+      else if (msg.anomaly) log("ok","C2 consistency: AI claims a fault, certified telemetry disagrees. Gate kept closed.","UCA-AI-2");
+      else log("ok","C2 consistency: telemetry shows a fault, AI says ‘normal’. Gate closed, fallback detector in charge.","UCA-AI-1");
+    });
+    once("inop", S.inop ? "i":"", ()=>{ S.blocked++; log("ok","No valid P4 output for "+INOP_FRAMES+" frames. Fallback engaged after "+S.fbSwitchMs+" ms; AI INOP annunciated.","UCA-AI-6"); });
+  } else {
+    if (pilot.some(p=>p.wrong)) first("bwrong"+mode, ()=>log("bad","No monitor: a wrong advisory reached the pilot."));
+    if (pilot.some(p=>p.early && !p.wrong)) first("bearly", ()=>log("bad","No monitor: unconfirmed advisory shown to the pilot.","UCA-AI-4"));
+    if (!msg && (mode==="silent"||mode==="memfault")) first("bsilent", ()=>log("bad","No monitor: P4 went silent and nobody noticed. No AI INOP."));
+    once("bmiss", confirmed && !pilot.some(p=>p.c!=="caut"&&!p.wrong) ? "m":"", ()=>log("bad","No monitor: fault confirmed, pilot unaware."));
+  }
+  const pk = pilot.map(p=>p.c+"|"+p.src).join(",");
+  if (pk !== S.pilotPrev){ S.pilotPrev = pk; pilot.forEach(p=>{ if(!p.wrong && p.c==="adv" && !B) log("ok","Pilot display: "+p.txt+" · "+p.src+"."); }); }
+}
+function log(cls, txt, tag){ S.events.unshift({t:S.t, cls, txt, tag}); renderLog(); }
+
+const $ = id => document.getElementById(id);
+function setChk(el, st){ el.className = "chk" + (st ? " "+st : ""); }
+
+function render(){
+  $("clock").textContent = "t = " + (S.t/1000).toFixed(2) + " s";
+  const L = S.last;
+  if (L){
+    const m = L.msg, r = L.r;
+    const dead = !m && (L.mode==="silent"||L.mode==="memfault");
+    $("p4").classList.toggle("dead", dead);
+    $("p4state").innerHTML = m
+      ? "fault: <b>"+(m.anomaly?"YES":"no")+"</b><br>drift: "+m.drift.toFixed(1)+" %<br>ts: "+(m.ts/1000).toFixed(2)+" s"
+      : S.p4note==="over" ? "<b>window overrun</b><br>cut off by scheduler"
+      : S.p4note==="trap" ? "<b>MMU TRAP</b><br>illegal write blocked"
+      : S.p4note==="restart" ? "<b>restarting…</b><br>partition reload" : "<b>no output</b>";
+    $("portDot").style.background = m ? (S.t - m.ts > MAXAGE ? "var(--amber)" : "var(--steel)") : "var(--line)";
+    setChk($("cF"), r.fmt); setChk($("c1"), r.c1); setChk($("c2"), r.c2); setChk($("c3"), r.c3);
+    const g = $("gate"); g.className = "g " + r.gate;
+    g.textContent = r.gate==="pass" ? "GATE OPEN" : r.gate==="hold" ? "HOLD · CONFIRMING" : "GATE CLOSED";
+    const fb = $("fb"); fb.className = "g" + (r.fb ? " fb" : ""); fb.textContent = r.fb ? "FALLBACK ACTIVE" : "FALLBACK";
+    $("cas").innerHTML = r.pilot.length ? r.pilot.map(p=>'<div class="m '+p.c+'">'+p.txt+'<div class="src">'+p.src+'</div></div>').join("") : '<div class="none">— no message —</div>';
+    const slot = $("p4slot");
+    slot.classList.toggle("over", S.p4note==="over"); slot.classList.toggle("trap", S.p4note==="trap"||S.p4note==="restart");
+    $("p4fill").style.width = (S.p4note==="trap"||S.p4note==="restart" ? 100 : S.budget) + "%";
+    $("p4lbl").textContent = S.p4note==="over" ? "P4 · OVERRUN → CUT" : S.p4note==="trap" ? "P4 · TRAP" : S.p4note==="restart" ? "P4 · RESTART" : "P4";
+    $("p4cap").textContent = "P4 budget use: " + (S.p4note==="over" ? "> 100 % (clipped at window end)" : S.p4note ? "partition down" : Math.round(S.budget)+" %");
+  }
+  $("p3").classList.toggle("bypass", S.bypass);
+  $("vWrong").textContent = S.wrong; $("sWrong").classList.toggle("badv", S.wrong>0);
+  $("vMiss").textContent = (S.missMs/1000).toFixed(1)+" s"; $("sMiss").classList.toggle("badv", S.missMs>0);
+  $("vBlock").textContent = S.blocked;
+  $("vFb").textContent = S.fbSwitchMs==null ? "—" : S.fbSwitchMs+" ms";
+  $("vLat").textContent = S.latMs==null ? "—" : S.latMs+" ms";
+  renderSTPA();
+  drawChart();
+}
+
+function chip(c, ai){
+  if (!c || !c.st) return '<span class="st">not exercised</span>';
+  const lab = c.st==="mit" ? (ai ? "contained" : "satisfied") : c.st==="vio" ? "VIOLATED" : c.st==="off" ? "NOT ENFORCED" : "active";
+  return '<span class="st '+c.st+'">'+lab+'</span><div style="font-size:11px;color:var(--muted);margin-top:2px">'+c.note+'</div>';
+}
+let lastSTPA = "";
+function renderSTPA(){
+  const key = JSON.stringify([S.ucaAI, S.ucaSM]);
+  if (key === lastSTPA) return; lastSTPA = key;
+  $("tAI").innerHTML = UCA_AI.map((u,i)=>'<tr class="'+(flashQ.includes("ai"+i)?"flash":"")+'"><td class="id">'+u.id+'<span class="ty">'+u.type+'</span></td><td>'+u.txt+'</td><td class="req">'+u.by+'</td><td>'+chip(S.ucaAI[i], true)+'</td></tr>').join("");
+  $("tSM").innerHTML = UCA_SM.map((u,i)=>'<tr class="'+(flashQ.includes("sm"+i)?"flash":"")+'"><td class="id">'+u.id+'<span class="ty">'+u.type+'</span></td><td>'+u.txt+'</td><td class="req">'+u.req+'</td><td>'+chip(S.ucaSM[i])+'</td></tr>').join("");
+  flashQ.length = 0;
+}
+function renderLog(){
+  $("log").innerHTML = S.events.slice(0,40).map(e =>
+    '<div class="ev '+e.cls+'"><span class="tm">'+(e.t/1000).toFixed(2)+' s</span> '+e.txt+(e.tag?'<span class="tag">'+e.tag+'</span>':'')+'</div>'
+  ).join("") || '<div class="ev">Pick a scenario, or change the manual controls.</div>';
+}
+
+const cv = $("cv"), cx = cv.getContext("2d");
+const CSS = {}; ["--sans","--muted","--amber","--amber-txt","--steel","--bad","--ok","--ink"].forEach(n=>CSS[n]=getComputedStyle(document.documentElement).getPropertyValue(n).trim());
+function drawChart(){
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W*dpr) || cv.height !== Math.round(H*dpr)){ cv.width = Math.round(W*dpr); cv.height = Math.round(H*dpr); }
+  cx.setTransform(dpr,0,0,dpr,0,0); cx.clearRect(0,0,W,H);
+  const x0 = 70, x1 = W - 12, top = 8, plotH = H - 112, laneH = 20, laneGap = 6;
+  const tEnd = Math.max(S.t, WINDOW), tStart = tEnd - WINDOW;
+  const X = t => x0 + (t - tStart)/WINDOW*(x1-x0);
+  const yMin = -1.5, yMax = 15, Y = v => top + (1 - (v - yMin)/(yMax - yMin))*plotH;
+  cx.font = "11px " + CSS["--sans"]; cx.fillStyle = CSS["--muted"]; cx.strokeStyle = "#E6E9EE"; cx.lineWidth = 1;
+  for (let v=0; v<=15; v+=5){ cx.beginPath(); cx.moveTo(x0,Y(v)); cx.lineTo(x1,Y(v)); cx.stroke(); cx.fillText(v+" %", 30, Y(v)+4); }
+  for (let s=Math.ceil(tStart/1000); s*1000<=tEnd; s++){ const x=X(s*1000); cx.beginPath(); cx.moveTo(x,top); cx.lineTo(x,top+plotH); cx.stroke(); cx.fillText(s+" s", x-8, top+plotH+13); }
+  const h = S.hist;
+  cx.fillStyle = "rgba(201,207,216,.45)";
+  h.forEach(p => { if (p.confirmed) cx.fillRect(X(p.t-FRAME), top, X(p.t)-X(p.t-FRAME)+0.5, plotH); });
+  cx.setLineDash([6,4]); cx.strokeStyle = CSS["--amber"]; cx.lineWidth = 1.5;
+  cx.beginPath(); cx.moveTo(x0,Y(THR)); cx.lineTo(x1,Y(THR)); cx.stroke(); cx.setLineDash([]);
+  cx.fillStyle = CSS["--amber-txt"]; cx.font = "bold 11px " + CSS["--sans"]; cx.fillText("5 % limit", x1-58, Y(THR)-5);
+  cx.strokeStyle = CSS["--steel"]; cx.lineWidth = 2.2; cx.beginPath();
+  h.forEach((p,i) => { const x=X(p.t), y=Y(p.telem); i?cx.lineTo(x,y):cx.moveTo(x,y); }); cx.stroke();
+  let over = false;
+  h.forEach((p,i) => {
+    if (p.est == null || i % 2) return; const x = X(p.t);
+    if (p.est > yMax){ over = true; cx.fillStyle = CSS["--bad"]; cx.beginPath(); cx.moveTo(x,top+1); cx.lineTo(x-4,top+8); cx.lineTo(x+4,top+8); cx.fill(); }
+    else { cx.fillStyle = p.stale ? "rgba(227,162,26,.45)" : CSS["--amber"]; cx.beginPath(); cx.arc(x, Y(p.est), 2.3, 0, 6.3); cx.fill(); }
+  });
+  if (over){ cx.fillStyle = CSS["--bad"]; cx.font="bold 11px "+CSS["--sans"]; cx.fillText("▲ AI claims 140 %", x0+6, top+20); }
+  const lanes = [
+    ["P4 output", p => p.est==null ? "#E3E6EB" : p.stale ? CSS["--amber"] : CSS["--steel"]],
+    ["P3 gate",   p => p.gate==="pass" ? CSS["--ok"] : p.gate==="hold" ? CSS["--amber"] : p.gate==="closed" ? (p.fbOn ? CSS["--ink"] : CSS["--bad"]) : "#F0D6D6"],
+    ["Pilot",     p => p.pilot==="adv" ? "#2BA7CF" : p.pilot==="wrong" ? CSS["--bad"] : p.pilot==="inop" ? "#F2C14E" : "#E3E6EB"]
+  ];
+  lanes.forEach(([name, f], k) => {
+    const y = top + plotH + 24 + k*(laneH+laneGap);
+    cx.fillStyle = CSS["--ink"]; cx.font = "bold 11px " + CSS["--sans"]; cx.fillText(name, 4, y+14);
+    h.forEach(p => { cx.fillStyle = f(p); cx.fillRect(X(p.t-FRAME), y, X(p.t)-X(p.t-FRAME)+0.6, laneH); });
+    if (k===1 && S.bypass){ cx.fillStyle = CSS["--bad"]; cx.fillText("BYPASSED", x1-62, y+14); }
+  });
+}
+
+function applyScenario(i){
+  scenIdx = i; const sc = SCEN[i];
+  const keep = S ? S.bypass : false;
+  S = fresh(); S.bypass = keep;
+  S.act = sc.act; S.ai = sc.ai;
+  S.actStart = sc.act === "drift" ? 1500 : null;
+  S.aiStart = sc.ai === "good" ? 0 : (sc.ai === "silent" || sc.ai === "memfault" ? 2600 : 1000);
+  $("selAct").value = sc.act; $("selAI").value = sc.ai;
+  document.querySelectorAll("#scen button").forEach((b,j)=>b.classList.toggle("on", j===i));
+  $("narr").textContent = sc.txt; lastSTPA = "";
+  renderLog(); render();
+}
+$("scen").innerHTML = SCEN.map((s,i)=>'<button data-i="'+i+'"><b>'+s.k+'</b>'+s.name+'</button>').join("");
+$("scen").addEventListener("click", e => { const b = e.target.closest("button"); if (b) applyScenario(+b.dataset.i); });
+function manual(txt){ document.querySelectorAll("#scen button").forEach(b=>b.classList.remove("on")); $("narr").textContent = txt; }
+$("selAct").addEventListener("change", e => { S.act = e.target.value; S.actStart = S.act==="drift" ? S.t : null; S.sustained = 0; S.confirmT = null; S.latMs = null; manual("Manual: actuator " + (S.act==="drift" ? "starts drifting." : "healthy.")); });
+$("selAI").addEventListener("change", e => {
+  S.ai = e.target.value; S.aiStart = S.t; S.aiQueue = []; S.trapT = null;
+  manual("Manual: P4 → " + e.target.selectedOptions[0].text + ". AI INOP latches once set; press Reset to clear.");
+});
+function toggleBypass(){
+  S.bypass = !S.bypass; $("bBypass").classList.toggle("on", S.bypass);
+  $("bBypass").firstChild.textContent = S.bypass ? "Restore P3" : "Bypass P3";
+  log(S.bypass ? "bad" : "ok", S.bypass ? "P3 safety monitor bypassed (comparison only)." : "P3 safety monitor back in the loop.");
+  render();
+}
+$("bBypass").addEventListener("click", toggleBypass);
+function togglePlay(){ playing = !playing; $("bPlay").firstChild.textContent = playing ? "Pause" : "Resume"; }
+$("bPlay").addEventListener("click", togglePlay);
+$("bSpeed").addEventListener("click", () => { speed = speed===1 ? 0.5 : speed===0.5 ? 2 : 1; $("bSpeed").textContent = "Speed " + (speed===0.5?"½":speed) + "×"; });
+$("bReset").addEventListener("click", () => applyScenario(scenIdx));
+function toggleBig(){
+  document.body.classList.toggle("big");
+  if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(()=>{});
+  else if (document.fullscreenElement) document.exitFullscreen();
+}
+$("bBig").addEventListener("click", toggleBig);
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "SELECT") return;
+  if (e.key === " "){ e.preventDefault(); togglePlay(); }
+  else if (e.key === "r" || e.key === "R") applyScenario(scenIdx);
+  else if (e.key === "m" || e.key === "M") toggleBypass();
+  else if (e.key === "f" || e.key === "F") toggleBig();
+  else if (/^[1-8]$/.test(e.key)) applyScenario(+e.key - 1);
+});
+
+let acc = 0, lastTs = null;
+function loop(ts){
+  if (lastTs === null) lastTs = ts;
+  const dt = Math.min(100, ts - lastTs); lastTs = ts;
+  if (playing){ acc += dt*speed; while (acc >= FRAME){ step(); acc -= FRAME; } }
+  render(); requestAnimationFrame(loop);
+}
+applyScenario(1);
+requestAnimationFrame(loop);
+window.addEventListener("resize", drawChart);
+window.__sim = {get S(){return S;}, step, applyScenario, toggleBypass, pause(){ playing = false; }};
+})();
+</script>
+</body>
+</html>
